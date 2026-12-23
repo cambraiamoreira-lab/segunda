@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Segunda-feira: sobreviva ao expediente</title>
+<meta name="description" content="Você é uma caneca de café. Eles são a segunda-feira.">
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0}
+[hidden]{display:none!important}
+html,body{height:100%;overflow:hidden;overscroll-behavior:none;background:#15122b}
+body{color:#fff6e3;font:500 20px/1.35 "Pixelify Sans","Courier New",monospace;-webkit-user-select:none;user-select:none}
+#tela{position:fixed;inset:0;margin:auto;touch-action:none;image-rendering:pixelated}
+#folha{position:fixed;inset:0;overflow:auto;background:rgba(21,18,43,.86);padding:24px 20px}
+#folha>div{max-width:400px;min-height:100%;margin:0 auto;display:flex;flex-direction:column;justify-content:center}
+h1{font-size:50px;line-height:1;margin-bottom:10px;color:#ffc94d}
+p{margin-bottom:14px}
+ul{list-style:none;padding:0;margin-bottom:16px}
+li{display:flex;align-items:center;gap:14px;margin-bottom:10px;line-height:1.2}
+li canvas{width:42px;height:42px;flex:none;image-rendering:pixelated}
+button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:3px solid #7ee0d0;outline-offset:2px}
+.bt{display:block;width:100%;min-height:56px;background:#ffc94d;color:#2a1a05;font-size:23px;font-weight:700;margin-top:10px;padding:8px 14px}
+.bt.leve{background:#37305f;color:#fff6e3}
+.pontos{font-size:40px;line-height:1.1;margin-bottom:14px}
+#menu{position:fixed;top:max(4px,env(safe-area-inset-top));right:6px;min-width:52px;min-height:48px;background:none;font-size:24px}
+</style>
+</head>
+<body>
+<canvas id="tela"></canvas>
+<button id="menu" aria-label="Pausar" hidden>II</button>
+<section id="folha"><div id="papel"></div></section>
+<script>
+// ===== MUDE AQUI: horários, falas e títulos =====
+const EXPEDIENTE = [
+  {hora:"08:00", fala:"Bom dia para quem?",             ceu:["#2a1f4f","#7a3b5e"], linhas:["audio","boleto"],                      ritmo:2.6, vel:150},
+  {hora:"10:00", fala:"Isso podia ser um e-mail",       ceu:["#1d2f5c","#3f6d8f"], linhas:["chefe","reuniao","boleto"],            ritmo:2.2, vel:165},
+  {hora:"12:00", fala:"Almoço! Pegue as coxinhas",      ceu:["#1f4a6b","#4a94a0"], almoco:true},
+  {hora:"14:00", fala:"O sono da tarde",                ceu:["#24406e","#8a6a5c"], linhas:["chefe","reuniao","audio","boleto"],    ritmo:2.0, vel:175},
+  {hora:"16:00", fala:"Só mais uma coisinha",           ceu:["#3a2a5e","#b0563f"], linhas:["chefe","reuniao","reuniao","audio"],   ritmo:1.7, vel:190},
+  {hora:"17:59", fala:"Já que você ainda está aí...",   ceu:["#1a1438","#5b2347"], final:true, ritmo:2.4, vel:180}
+];
+const INIMIGOS = {
+  boleto: {vida:1, pontos:50,  morte:"Você foi vencido por um boleto. Que também venceu."},
+  audio:  {vida:1, pontos:80,  morte:"Era um áudio de 5 minutos. Dava para ser um \"ok\"."},
+  reuniao:{vida:1, pontos:100, morte:"Entrou numa reunião. Ninguém sabe quando sai."},
+  chefe:  {vida:2, pontos:200, morte:"Bateu de frente com o chefe. Coragem não faltou."}
+};
+const FALA_RAIO = "Tem um minutinho?";
+const FALA_PRESO = "Pegaram sua caneca. Acerte quem levou!";
+const FALA_DUPLA = "Café em dobro!";
+const TITULOS = [ // a partir de quantos pontos
+  [18000,"Lenda da Firma"],[12000,"Funcionário do Mês"],[7000,"Sobrevivente de Reunião"],[2500,"Estagiário Cafeinado"],[0,"Atestado Médico"]
+];
+// ===== FIM DO "MUDE AQUI" =====
+
+// desenhos em pixel: cada letra é uma cor
+const COR = {w:"#fff6e3",k:"#1b1630",r:"#e2503f",R:"#a8322c",y:"#ffc94d",o:"#e08a2e",O:"#a85a1c",t:"#38b6a4",T:"#1f7f78",g:"#9a94b8",b:"#4b5fc4",B:"#2f3d8c",s:"#f0b48a",c:"#6b3b1f"};
+const ARTE = {
+  caneca:["....w..w......","...w..w.......","....w..w......","..............",".yyyyyyyyy....",".ycccccccyyy..",".yyyyyyyyy..y.",".yykyyykyy..y.",".yyyyyyyyy..y.",".yykkkkkyyyy..",".yyyyyyyyy....",".oyyyyyyyo....","..ooooooo....."],
+  boleto:["wwwwwwwwwwww","wrrrrrwwwwww","wwwwwwwwwwww","wgggggggwwww","wwwwwwwwwwww","wggggwwwggww","wwwwwwwwwwww","wkwkkwkwkkkw","wkwkkwkwkkkw","wkwkkwkwkkkw","wwwwwwwwwwww","w.ww.ww.ww.w"],
+  audio:["..tttttttttt..",".tttttttttttt.","tttttttttttttt","ttwtttttwttttt","ttwwttwtwtwttt","ttwwwtwtwtwtwt","ttwwwtwtwtwtwt","ttwwttwtwtwttt","ttwtttttwttttt","tttttttttttttt",".TTTTTTTTTTTT.","..TTT.........",".TT..........."],
+  reuniao:["..k......k..","rrkrrrrrrkrr","rrkrrrrrrkrr","rrrrrrrrrrrr","wwwwwwwwwwww","wbbwbbwbbwbw","wwwwwwwwwwww","wbbwrrwbbwbw","wwwwwwwwwwww","wbbwbbwbbwww","wwwwwwwwwwww"],
+  chefe:["....kkkkkk....","...kkkkkkkk...","...ssssssss...","...kkkskkks...","...kwkskwks...","...ssssssss...","...sskkkkss...","....ssssss....","..BBwwrrwwBB..",".BBBBwrrwBBBB.",".BBBBwrrwBBBB.",".BBBBBrrBBBBB.",".sBBBBrrBBBBs.","..BBBBBBBBBB.."],
+  coxinha:[".....oo.....",".....oo.....","....oooo....","....oyoo....","...oyyooo...","..ooyoooooo.",".ooyoooooooo",".ooooooooooo",".oooooooooOo","..ooooooOOo.","...OOOOOOO.."]
+};
+const FIG = {};
+for(const n in ARTE){ const a = ARTE[n], c = document.createElement("canvas"); c.width = Math.max(...a.map(l=>l.length)); c.height = a.length; const g = c.getContext("2d"); a.forEach((l,y)=>[...l].forEach((p,x)=>{ if(COR[p]){ g.fillStyle = COR[p]; g.fillRect(x,y,1,1); } })); FIG[n] = c; }
+
+const tela = document.getElementById("tela"), X = tela.getContext("2d"), folha = document.getElementById("folha"), papel = document.getElementById("papel"), menu = document.getElementById("menu");
+const W = 360; let H = 640, escala = 1;
+const calmo = matchMedia("(prefers-reduced-motion:reduce)").matches;
+const lim = (v,a,b) => Math.min(b,Math.max(a,v)), acaso = (a,b) => a+Math.random()*(b-a);
+function medir(){
+  const razao = lim(innerHeight/innerWidth,1.45,2.2); H = Math.round(W*razao);
+  const l = Math.min(innerWidth, innerHeight/razao), d = Math.min(devicePixelRatio||1,2);
+  tela.style.width = l+"px"; tela.style.height = l*razao+"px"; tela.width = Math.round(l*d); tela.height = Math.round(l*razao*d); escala = tela.width/W; X.imageSmoothingEnabled = false;
+}
+addEventListener("resize",medir); medir();
+
+// ---------- som ----------
+let ac, mudo = false;
+function ligar(){ try{ ac = ac || new (window.AudioContext||window.webkitAudioContext)(); ac.resume(); }catch(e){} }
+function bip(de,para,dur,vol,tipo,quando){ if(!ac||mudo) return; const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime+(quando||0); o.type = tipo||"square"; o.frequency.setValueAtTime(de,t); o.frequency.exponentialRampToValueAtTime(para,t+dur); g.gain.setValueAtTime(vol,t); g.gain.exponentialRampToValueAtTime(.0008,t+dur); o.connect(g).connect(ac.destination); o.start(t); o.stop(t+dur); }
+const melodia = l => l.forEach((n,i)=>bip(n,n,.16,.06,"square",i*.11));
+
+// ---------- estado ----------
+let modo = "menu", recorde = 0, fase, pontos, vidas, jog, inim, tiros, balas, restos, falas, resgate, tFase, tMerg, tTiro, coxas, espera, relogio = 0, motivo = "";
+try{ recorde = +localStorage.getItem("segunda-recorde")||0; }catch(e){}
+const papeis = Array.from({length:26},()=>({x:Math.random()*W,y:Math.random(),v:acaso(12,46)}));
+
+function novo(){ pontos = 0; vidas = 3; fase = 0; jog = {x:W/2, dupla:false, imune:2, sugado:null}; resgate = null; restos = []; falas = []; abrir(); }
+function abrir(){
+  const f = EXPEDIENTE[fase]; tiros = []; balas = []; inim = []; tFase = 0; tMerg = 2.6; tTiro = .5; coxas = 0; espera = 0; jog.imune = Math.max(jog.imune,1.5);
+  if(f.almoco){
+    for(let i=0;i<24;i++) inim.push({t:"coxinha",vida:1,est:"voa",atraso:1.8+Math.floor(i/6)*2.1+(i%6)*.17,lado:Math.floor(i/6)%2,p:0,x:-50,y:-50});
+  } else if(f.final){
+    inim.push({t:"chefe",grande:true,vida:34,total:34,est:"final",x:W/2,y:-70,m:0,atraso:0});
+  } else f.linhas.forEach((t,l) => { const n = t==="chefe"?4:7, passo = t==="chefe"?56:44;
+    for(let c=0;c<n;c++) inim.push({t,vida:INIMIGOS[t].vida,sx:W/2+(c-(n-1)/2)*passo,sy:84+l*38,x:-50,y:-50,est:"entra",p:0,lado:l%2,atraso:1.4+l*1.1+c*.14}); });
+  melodia(f.almoco?[523,659,784,1047]:f.final?[196,185,175,131]:[330,392,494]);
+}
+const fala = (txt,x,y,dur,tam) => falas.push({txt,x:lim(x,70,W-70),y,vida:dur||1,tam:tam||15});
+function estouro(x,y,cor,n){ for(let i=0;i<(calmo?4:n||10);i++) restos.push({x,y,vx:acaso(-110,110),vy:acaso(-130,80),vida:acaso(.25,.6),cor}); }
+const bez = (a,b,c,d,t) => { const u = 1-t; return u*u*u*a+3*u*u*t*b+3*u*t*t*c+t*t*t*d; };
+const pe = () => H-74; // altura da caneca
+
+function apanhar(t,forte){
+  if(jog.imune>0||jog.sugado) return;
+  estouro(jog.x,pe(),"#6b3b1f",18); bip(300,50,.5,.16,"sawtooth"); try{ navigator.vibrate&&navigator.vibrate(120); }catch(e){}
+  jog.imune = 2.2; motivo = INIMIGOS[t].morte;
+  if(jog.dupla){ jog.dupla = false; return; }
+  vidas--; if(vidas<=0) acabar(false);
+}
+function capturar(e){
+  jog.sugado = {e,p:0,x:jog.x}; bip(200,900,1,.1,"triangle");
+}
+function morreu(e){
+  const dobro = e.est==="mergulha"||e.est==="raio"; const v = e.t==="coxinha"?100:e.grande?3000:INIMIGOS[e.t].pontos*(dobro?2:1);
+  pontos += v; estouro(e.x,e.y,{boleto:"#fff6e3",audio:"#38b6a4",reuniao:"#e2503f",chefe:"#4b5fc4",coxinha:"#e08a2e"}[e.t],e.grande?50:10); bip(520,90,.18,.09);
+  if(dobro||e.grande) fala("+"+v,e.x,e.y,.7);
+  if(e.t==="coxinha") coxas++;
+  if(e.preso) resgate = {x:e.x,y:e.y};
+  if(e.grande){ inim.forEach(o => { if(o!==e) estouro(o.x,o.y,"#fff6e3"); }); inim = []; balas = []; }
+}
+function atirar(e,vx){ balas.push({x:e.x,y:e.y+10,vx,vy:EXPEDIENTE[fase].vel+30,t:e.t}); }
+
+// ---------- um passo do jogo ----------
+function passo(dt){
+  const f = EXPEDIENTE[fase]; tFase += dt; relogio += dt; jog.imune -= dt;
+  papeis.forEach(p => { p.y += p.v*dt/H; if(p.y>1){ p.y = 0; p.x = Math.random()*W; } });
+  const balanco = Math.sin(tFase*.9)*16;
+  // caneca
+  if(jog.sugado){ const s = jog.sugado; s.p += dt; if(s.p>=1){ jog.sugado = null; if(inim.includes(s.e)){ s.e.preso = true; s.e.est = "volta"; } fala(FALA_PRESO,W/2,H*.6,2.2,16); jog.imune = 2.5; if(jog.dupla) jog.dupla = false; else { motivo = "Era só um minutinho. Foram quarenta."; vidas--; if(vidas<=0){ acabar(false); return; } } } }
+  else {
+    if(tecla.e) jog.x -= 260*dt; if(tecla.d) jog.x += 260*dt; jog.x = lim(jog.x,20,W-20);
+    tTiro -= dt; if(tTiro<=0&&tFase>.8){ tTiro = .27; const y = pe()-14; if(jog.dupla) tiros.push({x:jog.x-14,y},{x:jog.x+14,y}); else tiros.push({x:jog.x,y}); bip(880,440,.05,.012); }
+  }
+  tiros.forEach(t => t.y -= 470*dt); balas.forEach(b => { b.x += b.vx*dt; b.y += b.vy*dt; });
+  // inimigos
+  for(const e of inim){
+    if(e.atraso>0){ e.atraso -= dt; continue; }
+    const vx = lim((jog.x-e.x)*.5,-70,70);
+    if(e.est==="voa"){ e.p += dt/2.9; const L = e.lado?1:-1; e.x = bez(W/2+L*220,W/2+L*40,W/2-L*260,W/2+L*200,e.p); e.y = bez(H*.12,H*.75,H*.62,H*.05,e.p); if(e.p>=1) e.fora = true; }
+    else if(e.est==="entra"){ e.p = Math.min(1,e.p+dt/1.7); const L = e.lado?1:-1; e.x = bez(W/2+L*220,W/2-L*120,W/2-L*200,e.sx+balanco,e.p); e.y = bez(H*.15,H*.72,H*.35,e.sy,e.p); if(e.p>=1) e.est = "forma"; }
+    else if(e.est==="forma"){ e.x = e.sx+balanco; e.y = e.sy+Math.sin(tFase*2+e.sx)*2; }
+    else if(e.est==="mergulha"){ e.m += dt; e.y += (e.m<.35?-60:f.vel)*dt; e.x = lim(e.x+(Math.cos(e.m*3.2)*95*e.giro+vx)*dt,14,W-14); e.arma -= dt; if(e.arma<=0&&e.y<H*.62){ e.arma = 9; atirar(e,vx*.8); }
+      if(e.y>H+24){ e.y = -24; e.est = "volta"; } }
+    else if(e.est==="raio"){ e.m += dt; if(e.y<H*.44){ e.y += 170*dt; e.x += lim(jog.x-e.x,-60,60)*dt; e.m = 0; } else { if(!e.falou){ e.falou = true; fala(FALA_RAIO,e.x,e.y-30,2,17); bip(500,700,.9,.05,"triangle"); }
+        if(e.m>.7&&e.m<3&&Math.abs(jog.x-e.x)<30&&jog.imune<=0&&!jog.sugado&&!e.preso) capturar(e);
+        if(e.m>3.1&&!(jog.sugado&&jog.sugado.e===e)){ e.est = "mergulha"; e.m = 1; e.giro = 1; e.arma = 9; } } }
+    else if(e.est==="volta"){ const ax = e.sx+balanco-e.x, ay = e.sy-e.y, d = Math.hypot(ax,ay); if(d<6) e.est = "forma"; else { const q = Math.min(1,230*dt/d); e.x += ax*q; e.y += ay*q; } }
+    else if(e.est==="final"){ e.m += dt; e.y += (H*.2-e.y)*Math.min(1,dt*1.5); e.x = W/2+Math.sin(e.m*(e.vida<e.total/2?1.25:.85))*98; e.arma = (e.arma===undefined?2.5:e.arma)-dt;
+      if(e.arma<=0){ const bravo = e.vida<e.total/2; e.arma = bravo?1.35:1.7; (bravo?[-90,-30,30,90]:[-60,0,60]).forEach(v => atirar(e,v+vx*.4)); bip(180,120,.15,.06,"sawtooth"); }
+      e.ajuda = (e.ajuda===undefined?5:e.ajuda)-dt; if(e.ajuda<=0&&inim.length<4){ e.ajuda = 4.5; e.chama = true; } }
+  }
+  const dono = inim.find(e => e.chama); if(dono){ dono.chama = false; const t = Math.random()<.5?"audio":"boleto"; inim.push({t,vida:1,est:"mergulha",m:.4,giro:Math.random()<.5?-1:1,arma:9,x:dono.x,y:dono.y+30,sx:0,sy:0,solto:true}); }
+  inim.forEach(e => { if(e.solto&&e.est==="volta") e.fora = true; });
+  // mergulhos
+  if(!f.almoco&&!f.final){ tMerg -= dt; const emForma = inim.filter(e => e.est==="forma"); if(tMerg<=0&&emForma.length){ const poucos = inim.length<=6; tMerg = f.ritmo*(poucos?.55:1);
+      const e = emForma[Math.floor(Math.random()*emForma.length)]; const livre = !inim.some(o => o.est==="raio"||o.preso);
+      e.m = 0; e.giro = e.x<W/2?1:-1; e.arma = acaso(.5,1.1); e.falou = false; e.est = e.t==="chefe"&&livre&&!jog.dupla&&Math.random()<.7?"raio":"mergulha"; if(e.est==="mergulha") bip(700,250,.5,.03,"triangle"); } }
+  // acertos
+  for(const t of tiros) for(const e of inim){ if(t.fora||e.fora||e.atraso>0) continue; const r = e.grande?44:15; if(Math.abs(t.x-e.x)<r&&Math.abs(t.y-e.y)<r){ t.fora = true; e.vida--; e.dor = .1; if(e.vida<=0){ e.fora = true; if(jog.sugado&&jog.sugado.e===e){ jog.sugado = null; jog.imune = 1; fala("Escapou!",jog.x,pe()-30,1); } morreu(e); } else bip(240,200,.05,.05); } }
+  const meio = jog.dupla?25:11;
+  if(!jog.sugado){
+    for(const b of balas) if(!b.fora&&Math.abs(b.x-jog.x)<meio+2&&Math.abs(b.y-pe())<13){ if(jog.imune<=0){ b.fora = true; apanhar(b.t); if(modo!=="jogo") return; } }
+    for(const e of inim) if(!e.fora&&!(e.atraso>0)&&e.t!=="coxinha"&&Math.abs(e.x-jog.x)<meio+9&&Math.abs(e.y-pe())<20&&jog.imune<=0){ apanhar(e.t); if(!e.grande){ e.fora = true; morreu(e); } if(modo!=="jogo") return; }
+  }
+  if(resgate){ resgate.y += 130*dt; resgate.x += (jog.x-resgate.x)*Math.min(1,dt*3); if(resgate.y>=pe()){ resgate = null; jog.dupla = true; fala(FALA_DUPLA,jog.x,pe()-34,1.6,18); melodia([523,659,784]); } }
+  inim.forEach(e => e.dor -= dt);
+  inim = inim.filter(e => !e.fora); tiros = tiros.filter(t => !t.fora&&t.y>-10); balas = balas.filter(b => !b.fora&&b.y<H+10);
+  restos.forEach(r => { r.x += r.vx*dt; r.y += r.vy*dt; r.vy += 260*dt; r.vida -= dt; }); restos = restos.filter(r => r.vida>0);
+  falas.forEach(l => { l.vida -= dt; l.y -= 9*dt; }); falas = falas.filter(l => l.vida>0);
+  // fim do horário
+  if(!inim.length&&!resgate&&!jog.sugado){ if(!espera&&f.almoco){ const b = coxas===24?3000:0; pontos += b; fala(coxas===24?"24 de 24! Almoço completo: +3000":coxas+" de 24 coxinhas",W/2,H*.45,2.2,18); }
+    espera += dt; if(espera>(f.almoco?2.4:1.3)){ if(fase===EXPEDIENTE.length-1) acabar(true); else { if(f.almoco){ vidas++; fala("Café fresco: +1 caneca",W/2,H*.62,2.4,18); } fase++; abrir(); } } }
+}
+
+// ---------- desenho ----------
+function fig(n,x,y,s){ const c = FIG[n]; X.drawImage(c,Math.round(x-c.width*s/2),Math.round(y-c.height*s/2),c.width*s,c.height*s); }
+function escreve(t,x,y,tam,cor,al){ X.font = `700 ${tam}px "Pixelify Sans","Courier New",monospace`; X.textAlign = al||"center"; X.lineWidth = 4; X.strokeStyle = "#15122b"; X.lineJoin = "round"; X.strokeText(t,x,y); X.fillStyle = cor||"#fff6e3"; X.fillText(t,x,y); }
+function pintar(){
+  X.setTransform(escala,0,0,escala,0,0); X.imageSmoothingEnabled = false;
+  const f = EXPEDIENTE[fase||0], g = X.createLinearGradient(0,0,0,H); g.addColorStop(0,f.ceu[0]); g.addColorStop(1,f.ceu[1]); X.fillStyle = g; X.fillRect(0,0,W,H);
+  X.fillStyle = "rgba(255,246,227,.28)"; papeis.forEach(p => X.fillRect(p.x,p.y*H,p.v>30?4:3,p.v>30?5:3));
+  X.fillStyle = "rgba(21,18,43,.55)"; for(let i=0;i<9;i++){ const h = 22+((i*37)%5)*9; X.fillRect(i*42-6,H-h,36,h); }
+  if(modo==="menu") return;
+  for(const e of inim) if(e.est==="raio"&&e.y>=H*.44&&e.m>.3&&e.m<3.1){ const a = Math.min(1,e.m/.7), y0 = e.y+16, y1 = pe()+20, lg = 34*a; X.fillStyle = "rgba(126,224,208,.22)"; X.beginPath(); X.moveTo(e.x-8,y0); X.lineTo(e.x+8,y0); X.lineTo(e.x+lg,y1); X.lineTo(e.x-lg,y1); X.fill();
+      X.strokeStyle = "rgba(126,224,208,.8)"; X.lineWidth = 2; for(let i=0;i<6;i++){ const q = ((i/6)+relogio*.5)%1, y = y0+(y1-y0)*q, l = 8+(lg-8)*q; X.beginPath(); X.moveTo(e.x-l,y); X.lineTo(e.x+l,y); X.stroke(); } }
+  for(const e of inim){ if(e.atraso>0) continue; X.globalAlpha = e.dor>0?.55:1; fig(e.t,e.x,e.y,e.grande?6:2); X.globalAlpha = 1; if(e.preso) fig("caneca",e.x+2,e.y-26,1.5);
+    if(e.grande){ X.fillStyle = "#15122b"; X.fillRect(50,46,W-100,10); X.fillStyle = "#e2503f"; X.fillRect(52,48,(W-104)*e.vida/e.total,6); } }
+  X.fillStyle = "#ffc94d"; tiros.forEach(t => X.fillRect(t.x-2,t.y-6,4,10));
+  balas.forEach(b => { X.fillStyle = "#15122b"; X.fillRect(b.x-5,b.y-5,10,10); X.fillStyle = "#ff8a73"; X.fillRect(b.x-3,b.y-3,6,6); });
+  if(resgate) fig("caneca",resgate.x,resgate.y,2);
+  if(modo!=="fim"&&vidas>0){ if(jog.sugado){ const s = jog.sugado; fig("caneca",s.x+(s.e.x-s.x)*s.p,pe()+(s.e.y+20-pe())*s.p,2-s.p*.6); }
+    else if(jog.imune<=0||Math.floor(relogio*6)%2){ if(jog.dupla){ fig("caneca",jog.x-14,pe(),2); fig("caneca",jog.x+16,pe(),2); } else fig("caneca",jog.x+2,pe(),2); } }
+  restos.forEach(r => { X.fillStyle = r.cor; X.fillRect(r.x-2,r.y-2,4,4); });
+  falas.forEach(l => { X.globalAlpha = Math.min(1,l.vida*3); X.font = `700 ${l.tam}px "Pixelify Sans",monospace`; const m = X.measureText(l.txt).width/2+8; escreve(l.txt,lim(l.x,m,W-m),l.y,l.tam); X.globalAlpha = 1; });
+  escreve(String(pontos),12,28,20,"#ffc94d","left"); escreve(f.hora,W/2,28,20);
+  for(let i=0;i<vidas-1;i++) fig("caneca",18+i*24,H-18,1.4);
+  if(tFase<2.2){ X.globalAlpha = Math.min(1,(2.2-tFase)*2); escreve(f.hora,W/2,H*.44,46,"#ffc94d"); let t = 21; X.font = `700 ${t}px "Pixelify Sans","Courier New",monospace`; while(X.measureText(f.fala).width>W-24&&t>12) X.font = `700 ${--t}px "Pixelify Sans","Courier New",monospace`; escreve(f.fala,W/2,H*.44+34,t); X.globalAlpha = 1; }
+}
+let ult = 0;
+function quadro(t){ const dt = Math.min(.04,(t-ult)/1000||0); ult = t; if(modo==="jogo") passo(dt); else if(modo==="menu") papeis.forEach(p => { p.y = (p.y+p.v*dt/H)%1; }); pintar(); requestAnimationFrame(quadro); }
+
+// ---------- controles ----------
+const tecla = {e:false,d:false}; let dedo = null;
+tela.onpointerdown = e => { dedo = {id:e.pointerId,x:e.clientX}; try{ tela.setPointerCapture(e.pointerId); }catch(_){} };
+tela.onpointermove = e => { if(!dedo||dedo.id!==e.pointerId||modo!=="jogo"||jog.sugado) return; jog.x = lim(jog.x+(e.clientX-dedo.x)*W/tela.clientWidth*1.35,20,W-20); dedo.x = e.clientX; };
+tela.onpointerup = tela.onpointercancel = () => dedo = null;
+const tc = v => e => { if(e.key==="ArrowLeft"||e.key==="a") tecla.e = v; if(e.key==="ArrowRight"||e.key==="d") tecla.d = v; if(v&&(e.key==="Escape"||e.key==="p")&&modo==="jogo") pausar(); };
+onkeydown = tc(true); onkeyup = tc(false);
+document.addEventListener("visibilitychange",() => { if(document.hidden&&modo==="jogo") pausar(); });
+menu.onclick = () => { if(modo==="jogo") pausar(); };
+
+// ---------- telas ----------
+function mostrar(html){ papel.innerHTML = html; folha.hidden = false; menu.hidden = true; folha.scrollTop = 0;
+  papel.querySelectorAll("[data-f]").forEach(c => { const o = FIG[c.dataset.f]; c.width = c.height = 14; c.getContext("2d").drawImage(o,Math.floor((14-o.width)/2),Math.floor((14-o.height)/2)); }); }
+function jogar(){ folha.hidden = true; menu.hidden = false; modo = "jogo"; dedo = null; }
+function inicio(){ modo = "menu"; mostrar(`<h1>Segunda-feira</h1><p>Você é uma caneca de café. Sobreviva das 08:00 às 17:59.</p>
+  <ul><li><canvas data-f="boleto"></canvas>Boleto: chega sempre, nunca avisa</li><li><canvas data-f="audio"></canvas>Áudio de 5 minutos</li><li><canvas data-f="reuniao"></canvas>Reunião que podia ser e-mail</li><li><canvas data-f="chefe"></canvas>O chefe. Fuja do "tem um minutinho?"</li></ul>
+  <p>Arraste o dedo para os lados. O café atira sozinho.</p>
+  ${recorde?`<p>Seu recorde: ${recorde}</p>`:""}<button class="bt" id="vai">Bater o ponto</button>`);
+  document.getElementById("vai").onclick = () => { ligar(); novo(); jogar(); }; }
+function pausar(){ modo = "pausa"; mostrar(`<h1>Pausa para o café</h1><p>O expediente espera. Os boletos também.</p><button class="bt" id="c">Voltar ao trabalho</button><button class="bt leve" id="s">${mudo?"Ligar o som":"Desligar o som"}</button><button class="bt leve" id="z">Recomeçar o dia</button>`);
+  document.getElementById("c").onclick = () => { ligar(); jogar(); }; document.getElementById("s").onclick = () => { mudo = !mudo; pausar(); }; document.getElementById("z").onclick = () => { novo(); jogar(); }; }
+function acabar(venceu){
+  modo = "fim"; const titulo = TITULOS.find(t => pontos>=t[0])[1], bateu = pontos>recorde, hora = EXPEDIENTE[fase].hora; if(bateu){ recorde = pontos; try{ localStorage.setItem("segunda-recorde",recorde); }catch(e){} }
+  melodia(venceu?[523,659,784,1047,1319]:[330,294,262,196]);
+  setTimeout(() => { mostrar(`<h1>${venceu?"18:00. Liberdade!":"Fim de expediente"}</h1><p>${venceu?"Você sobreviveu à segunda-feira. Amanhã é terça.":motivo}</p>
+    <div class="pontos">${pontos} pontos</div><p>${venceu?"":`Você aguentou até as ${hora}. `}Seu cargo: <b>${titulo}</b>${bateu?"<br>Recorde novo!":`<br>Recorde: ${recorde}`}</p>
+    <button class="bt" id="d">${venceu?"Encarar outra segunda":"Tentar de novo"}</button><button class="bt leve" id="w">Desafiar no WhatsApp</button>`);
+    document.getElementById("d").onclick = () => { ligar(); novo(); jogar(); };
+    document.getElementById("w").onclick = () => window.open("https://wa.me/?text="+encodeURIComponent(`${venceu?"Sobrevivi à segunda-feira":"A segunda-feira me venceu às "+hora}: ${pontos} pontos, cargo "${titulo}". Faça melhor: ${location.href.split("#")[0]}`),"_blank"); },900);
+}
+inicio(); requestAnimationFrame(quadro);
+</script>
+</body>
+</html>
+
+
+
+
+
+
+
+
